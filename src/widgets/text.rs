@@ -126,7 +126,7 @@ impl Text {
         if !self.deps.borrow().is_stale() {
             return;
         }
-        let (next, deps) = reactive::track(|| source());
+        let (next, deps) = reactive::track(source);
         *self.deps.borrow_mut() = deps;
         if next == *self.content.borrow() {
             return;

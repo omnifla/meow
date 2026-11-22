@@ -102,7 +102,11 @@ impl Widget for Button {
                         handler();
                     }
                 }
-                self.set_state(if inside { State::Hovered } else { State::Normal })
+                self.set_state(if inside {
+                    State::Hovered
+                } else {
+                    State::Normal
+                })
             }
             Event::PointerLeft => self.set_state(State::Normal),
             _ => false,

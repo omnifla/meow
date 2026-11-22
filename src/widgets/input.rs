@@ -13,6 +13,8 @@ const PADDING: f32 = 8.0;
 const CARET_WIDTH: f32 = 2.0;
 const BLINK_MS: u128 = 530;
 
+type SubmitHandler = Box<dyn FnMut(&str)>;
+
 #[derive(Clone, Copy, Debug)]
 pub struct InputStyle {
     pub background: Color,
@@ -32,7 +34,7 @@ pub struct TextInput {
     focused: bool,
     dragging: bool,
     last_input: Cell<Instant>,
-    on_submit: Option<Box<dyn FnMut(&str)>>,
+    on_submit: Option<SubmitHandler>,
 }
 
 fn clamp(text: &str, index: usize) -> usize {
@@ -270,7 +272,7 @@ impl Widget for TextInput {
 
         if self.focused {
             let elapsed = self.last_input.get().elapsed().as_millis();
-            if (elapsed / BLINK_MS) % 2 == 0 {
+            if (elapsed / BLINK_MS).is_multiple_of(2) {
                 let x = (origin.x + self.text.caret_x(self.cursor())).round();
                 painter.fill_rect(
                     Rect::new(x, origin.y, CARET_WIDTH, size.height),

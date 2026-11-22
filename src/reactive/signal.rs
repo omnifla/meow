@@ -32,8 +32,10 @@ pub fn take_wake() -> Option<Duration> {
     WAKE.with(|wake| wake.take())
 }
 
+type Scope = Vec<(Rc<Cell<u64>>, u64)>;
+
 thread_local! {
-    static SCOPES: RefCell<Vec<Vec<(Rc<Cell<u64>>, u64)>>> = const { RefCell::new(Vec::new()) };
+    static SCOPES: RefCell<Vec<Scope>> = const { RefCell::new(Vec::new()) };
     static REVISION: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -91,7 +93,7 @@ impl<T> Signal<T> {
     pub fn new(value: T) -> Self {
         Self {
             value: Rc::new(RefCell::new(value)),
-            version: Rc:: new(Cell::new(0)),
+            version: Rc::new(Cell::new(0)),
         }
     }
 

@@ -39,7 +39,10 @@ impl Widget for Probe {
     }
 }
 
-fn setup(content: f32) -> (Scroll, Rc<Cell<Rect>>, Rc<RefCell<Vec<Event>>>, Rect) {
+type Painted = Rc<Cell<Rect>>;
+type Events = Rc<RefCell<Vec<Event>>>;
+
+fn setup(content: f32) -> (Scroll, Painted, Events, Rect) {
     let painted = Rc::new(Cell::new(Rect::default()));
     let events = Rc::new(RefCell::new(Vec::new()));
     let probe = Probe {

@@ -1,5 +1,5 @@
 test:
-    cargo test
+    cargo test --features desktop
 
 check:
     cargo clippy --all-targets --all-features -- -D warnings
