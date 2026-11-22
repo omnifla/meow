@@ -6,6 +6,7 @@ use cosmic_text::{
 };
 
 use crate::base::{Point, Rect, Size, Widget};
+use crate::reactive::{self, Deps};
 use crate::render::{GlyphImage, Painter};
 use crate::style::Color;
 
@@ -54,6 +55,7 @@ pub struct Text {
     line_height: f32,
     wrap: bool,
     wrap_width: Cell<Option<f32>>,
+    deps: RefCell<Deps>,
 }
 
 impl Text {
@@ -75,12 +77,15 @@ impl Text {
             line_height,
             wrap: false,
             wrap_width: Cell::new(None),
+            deps: RefCell::new(Deps::default()),
         }
     }
 
     pub fn bind(size: f32, color: Color, source: impl Fn() -> String + 'static) -> Self {
-        let mut text = Self::new(&source(), size, color);
+        let (initial, deps) = reactive::track(&source);
+        let mut text = Self::new(&initial, size, color);
         text.source = Some(Box::new(source));
+        *text.deps.borrow_mut() = deps;
         text
     }
 
@@ -118,7 +123,11 @@ impl Text {
         let Some(source) = &self.source else {
             return;
         };
-        let next = source();
+        if !self.deps.borrow().is_stale() {
+            return;
+        }
+        let (next, deps) = reactive::track(|| source());
+        *self.deps.borrow_mut() = deps;
         if next == *self.content.borrow() {
             return;
         }

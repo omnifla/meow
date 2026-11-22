@@ -1,3 +1,3 @@
 mod signal;
 
-pub use signal::{request_wake, take_wake, take_dirty, Signal};
+pub use signal::{request_wake, revision, take_dirty, take_wake, track, Deps, Signal};

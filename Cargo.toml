@@ -24,3 +24,6 @@ arboard = { version = "3", default-features = false, optional = true }
 [[example]]
 name = "hello_window"
 required-features = ["desktop"]
+
+[profile.dev.package."*"]
+opt-level = 3

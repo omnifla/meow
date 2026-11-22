@@ -1,5 +1,8 @@
+use std::cell::RefCell;
+
 use crate::base::{Event, Rect, Size, Widget};
 use crate::layout::{self, Align, Direction, Fixed, Item, Spec};
+use crate::reactive;
 use crate::render::Painter;
 
 pub struct Slot {
@@ -42,11 +45,22 @@ impl Slot {
     }
 }
 
+const CACHE_ENTRIES: usize = 8;
+
+type Key = (Option<u32>, Option<u32>, u32, u32);
+
+#[derive(Default)]
+struct Cache {
+    revision: u64,
+    entries: Vec<(Key, Size, Vec<Rect>)>,
+}
+
 pub struct Flex {
     direction: Direction,
     gap: f32,
     padding: f32,
     slots: Vec<Slot>,
+    cache: RefCell<Cache>,
 }
 
 impl Flex {
@@ -83,10 +97,38 @@ impl Flex {
             gap: 0.0,
             padding: 0.0,
             slots: Vec::new(),
+            cache: RefCell::new(Cache::default()),
         }
     }
 
     fn solve(&self, fixed: Fixed, limit: Size) -> (Size, Vec<Rect>) {
+        let key = (
+            fixed.width.map(f32::to_bits),
+            fixed.height.map(f32::to_bits),
+            limit.width.to_bits(),
+            limit.height.to_bits(),
+        );
+        let revision = reactive::revision();
+        {
+            let mut cache = self.cache.borrow_mut();
+            if cache.revision != revision {
+                cache.revision = revision;
+                cache.entries.clear();
+            }
+            if let Some((_, size, rects)) = cache.entries.iter().find(|entry| entry.0 == key) {
+                return (*size, rects.clone());
+            }
+        }
+        let (size, rects) = self.compute(fixed, limit);
+        let mut cache = self.cache.borrow_mut();
+        if cache.entries.len() >= CACHE_ENTRIES {
+            cache.entries.remove(0);
+        }
+        cache.entries.push((key, size, rects.clone()));
+        (size, rects)
+    }
+
+    fn compute(&self, fixed: Fixed, limit: Size) -> (Size, Vec<Rect>) {
         let items: Vec<Item> = self
             .slots
             .iter()

@@ -18,6 +18,75 @@ use crate::style::Color;
 const BACKGROUND: Color = Color::rgba(0.08, 0.08, 0.1, 1.0);
 const LINE_PIXELS: f32 = 40.0;
 
+struct Stats {
+    enabled: bool,
+    since: Instant,
+    frames: u32,
+    acquire: f64,
+    paint: f64,
+    present: f64,
+    worst: f64,
+}
+
+impl Stats {
+    fn new() -> Self {
+        Self {
+            enabled: std::env::var_os("MEOW_PROFILE").is_some(),
+            since: Instant::now(),
+            frames: 0,
+            acquire: 0.0,
+            paint: 0.0,
+            present: 0.0,
+            worst: 0.0,
+        }
+    }
+
+    fn record(&mut self, acquire: Instant, paint: Instant, present: Instant, end: Instant) {
+        if !self.enabled {
+            return;
+        }
+        let ms = |from: Instant, to: Instant| to.duration_since(from).as_secs_f64() * 1000.0;
+        self.frames += 1;
+        self.acquire += ms(acquire, paint);
+        self.paint += ms(paint, present);
+        self.present += ms(present, end);
+        self.worst = self.worst.max(ms(acquire, end));
+        if self.since.elapsed().as_secs_f64() >= 1.0 {
+            let frames = self.frames as f64;
+            eprintln!(
+                "{} frames/s | acquire {:.2} ms | paint {:.2} ms | submit+present {:.2} ms | worst frame {:.2} ms",
+                self.frames,
+                self.acquire / frames,
+                self.paint / frames,
+                self.present / frames,
+                self.worst
+            );
+            *self = Self::new();
+        }
+    }
+}
+
+fn connect(
+    event_loop: &ActiveEventLoop,
+    window: &Arc<Window>,
+    gl_only: bool,
+) -> Option<(wgpu::Instance, wgpu::Surface<'static>, wgpu::Adapter)> {
+    let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(
+        event_loop.owned_display_handle(),
+    ));
+    if gl_only {
+        descriptor.backends = wgpu::Backends::GL;
+    }
+    let instance = wgpu::Instance::new(descriptor);
+    let surface = instance.create_surface(window.clone()).ok()?;
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        compatible_surface: Some(&surface),
+        ..Default::default()
+    }))
+    .ok()?;
+    Some((instance, surface, adapter))
+}
+
 struct Gpu {
     window: Arc<Window>,
     instance: wgpu::Instance,
@@ -31,6 +100,7 @@ struct Gpu {
     modifiers: ModifiersState,
     wake: Option<Instant>,
     board: Option<arboard::Clipboard>,
+    stats: Stats,
 }
 
 impl Gpu {
@@ -42,18 +112,16 @@ impl Gpu {
         );
         let size = window.inner_size();
 
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
-                Box::new(event_loop.owned_display_handle()),
-            ));
-        let surface = instance
-            .create_surface(window.clone())
-            .expect("failed to create surface");
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .expect("no compatible adapter");
+        let mut found = connect(event_loop, &window, false).expect("no compatible adapter");
+        let software = found.2.get_info().device_type == wgpu::DeviceType::Cpu;
+        if software && std::env::var_os("WGPU_BACKEND").is_none() {
+            if let Some(gl) = connect(event_loop, &window, true) {
+                if gl.2.get_info().device_type != wgpu::DeviceType::Cpu {
+                    found = gl;
+                }
+            }
+        }
+        let (instance, surface, adapter) = found;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
                 .expect("failed to create device");
@@ -63,6 +131,9 @@ impl Gpu {
             .expect("surface not supported by adapter");
         surface.configure(&device, &config);
 
+        if std::env::var_os("MEOW_PROFILE").is_some() {
+            eprintln!("adapter: {:?}", adapter.get_info());
+        }
         let renderer = WgpuRenderer::new(&device, config.format);
 
         Self {
@@ -78,6 +149,7 @@ impl Gpu {
             modifiers: ModifiersState::default(),
             wake: None,
             board: arboard::Clipboard::new().ok(),
+            stats: Stats::new(),
         }
     }
 
@@ -158,6 +230,7 @@ impl Gpu {
     }
 
     fn draw(&mut self) {
+        let t0 = Instant::now();
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -172,6 +245,7 @@ impl Gpu {
             }
             _ => return,
         };
+        let t1 = Instant::now();
 
         let view = frame
             .texture
@@ -187,9 +261,11 @@ impl Gpu {
         self.renderer
             .render(&self.device, &self.queue, &mut encoder, &view, BACKGROUND);
 
+        let t2 = Instant::now();
         self.queue.submit(Some(encoder.finish()));
         self.window.pre_present_notify();
         self.queue.present(frame);
+        self.stats.record(t0, t1, t2, Instant::now());
     }
 }
 

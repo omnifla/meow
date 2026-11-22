@@ -1,6 +1,6 @@
-use std::time::Duration;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 thread_local! {
     static DIRTY: Cell<bool> = const { Cell::new(false) };
@@ -32,14 +32,57 @@ pub fn take_wake() -> Option<Duration> {
     WAKE.with(|wake| wake.take())
 }
 
+thread_local! {
+    static SCOPES: RefCell<Vec<Vec<(Rc<Cell<u64>>, u64)>>> = const { RefCell::new(Vec::new()) };
+    static REVISION: Cell<u64> = const { Cell::new(0) };
+}
+
+pub fn revision() -> u64 {
+    REVISION.with(|revision| revision.get())
+}
+
+fn touch(version: &Cell<u64>) {
+    version.set(version.get() + 1);
+    REVISION.with(|revision| revision.set(revision.get() + 1));
+    mark_dirty();
+}
+
+fn record(version: &Rc<Cell<u64>>) {
+    SCOPES.with(|scopes| {
+        if let Some(scope) = scopes.borrow_mut().last_mut() {
+            if !scope.iter().any(|(seen, _)| Rc::ptr_eq(seen, version)) {
+                scope.push((Rc::clone(version), version.get()));
+            }
+        }
+    });
+}
+
+#[derive(Default)]
+pub struct Deps(Vec<(Rc<Cell<u64>>, u64)>);
+
+impl Deps {
+    pub fn is_stale(&self) -> bool {
+        self.0.iter().any(|(version, seen)| version.get() != *seen)
+    }
+}
+
+pub fn track<R>(run: impl FnOnce() -> R) -> (R, Deps) {
+    SCOPES.with(|scopes| scopes.borrow_mut().push(Vec::new()));
+    let result = run();
+    let deps = SCOPES.with(|scopes| scopes.borrow_mut().pop().unwrap_or_default());
+    (result, Deps(deps))
+}
+
 pub struct Signal<T> {
     value: Rc<RefCell<T>>,
+    version: Rc<Cell<u64>>,
 }
 
 impl<T> Clone for Signal<T> {
     fn clone(&self) -> Self {
         Self {
             value: Rc::clone(&self.value),
+            version: Rc::clone(&self.version),
         }
     }
 }
@@ -48,26 +91,28 @@ impl<T> Signal<T> {
     pub fn new(value: T) -> Self {
         Self {
             value: Rc::new(RefCell::new(value)),
+            version: Rc:: new(Cell::new(0)),
         }
     }
 
     pub fn set(&self, value: T) {
         *self.value.borrow_mut() = value;
-        mark_dirty();
+        touch(&self.version);
     }
 
     pub fn update(&self, change: impl FnOnce(&mut T)) {
         change(&mut self.value.borrow_mut());
-        mark_dirty();
+        touch(&self.version);
     }
 
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+        record(&self.version);
         read(&self.value.borrow())
     }
 }
 
 impl<T: Clone> Signal<T> {
     pub fn get(&self) -> T {
-        self.value.borrow().clone()
+        self.with(|value| value.clone())
     }
 }
