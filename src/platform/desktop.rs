@@ -13,9 +13,8 @@ use crate::base::{Event, Key, Modifiers, Point, Rect, Widget};
 use crate::clipboard;
 use crate::reactive;
 use crate::render::WgpuRenderer;
-use crate::style::Color;
+use crate::style::Theme;
 
-const BACKGROUND: Color = Color::rgba(0.08, 0.08, 0.1, 1.0);
 const LINE_PIXELS: f32 = 40.0;
 
 struct Stats {
@@ -258,8 +257,13 @@ impl Gpu {
         self.renderer.begin(bounds.size);
         self.ui.paint(bounds, &mut self.renderer);
         self.wake = reactive::take_wake().map(|after| Instant::now() + after);
-        self.renderer
-            .render(&self.device, &self.queue, &mut encoder, &view, BACKGROUND);
+        self.renderer.render(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &view,
+            Theme::current().colors.background,
+        );
 
         let t2 = Instant::now();
         self.queue.submit(Some(encoder.finish()));

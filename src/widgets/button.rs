@@ -1,7 +1,7 @@
 use super::Text;
 use crate::base::{Event, Rect, Size, Widget};
 use crate::render::Painter;
-use crate::style::Color;
+use crate::style::{Color, Theme};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
@@ -15,6 +15,17 @@ pub struct ButtonStyle {
     pub normal: Color,
     pub hovered: Color,
     pub pressed: Color,
+}
+
+impl Default for ButtonStyle {
+    fn default() -> Self {
+        let colors = Theme::current().colors;
+        Self {
+            normal: colors.primary,
+            hovered: colors.primary_hovered,
+            pressed: colors.primary_pressed,
+        }
+    }
 }
 
 pub struct Button {

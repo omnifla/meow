@@ -6,11 +6,8 @@ use crate::base::{Event, Key, Modifiers, Point, Rect, Size, Widget};
 use crate::clipboard;
 use crate::reactive::{self, Signal};
 use crate::render::Painter;
-use crate::style::Color;
+use crate::style::{Color, Sizes, Theme};
 
-const FONT_SIZE: f32 = 16.0;
-const PADDING: f32 = 8.0;
-const CARET_WIDTH: f32 = 2.0;
 const BLINK_MS: u128 = 530;
 
 type SubmitHandler = Box<dyn FnMut(&str)>;
@@ -23,9 +20,22 @@ pub struct InputStyle {
     pub selection: Color,
 }
 
+impl Default for InputStyle {
+    fn default() -> Self {
+        let colors = Theme::current().colors;
+        Self {
+            background: colors.input,
+            focused: colors.input_focused,
+            text: colors.text,
+            selection: colors.selection,
+        }
+    }
+}
+
 pub struct TextInput {
     size: Size,
     style: InputStyle,
+    sizes: Sizes,
     value: Signal<String>,
     text: Text,
     cursor: usize,
@@ -62,12 +72,14 @@ fn next_boundary(text: &str, cursor: usize) -> usize {
 
 impl TextInput {
     pub fn new(size: Size, style: InputStyle, value: Signal<String>) -> Self {
+        let sizes = Theme::current().sizes;
         let source = value.clone();
-        let text = Text::bind(FONT_SIZE, style.text, move || source.get());
+        let text = Text::bind(sizes.font, style.text, move || source.get());
         let end = value.with(|text| text.len());
         Self {
             size,
             style,
+            sizes,
             value,
             text,
             cursor: end,
@@ -136,9 +148,9 @@ impl TextInput {
 
     fn inner(&self, bounds: Rect) -> Rect {
         Rect::new(
-            bounds.origin.x + PADDING,
+            bounds.origin.x + self.sizes.input_padding,
             bounds.origin.y,
-            (bounds.size.width - 2.0 * PADDING).max(0.0),
+            (bounds.size.width - 2.0 * self.sizes.input_padding).max(0.0),
             bounds.size.height,
         )
     }
@@ -146,7 +158,7 @@ impl TextInput {
     fn text_origin(&self, bounds: Rect) -> Point {
         let height = self.text.measure(bounds.size).height;
         Point {
-            x: bounds.origin.x + PADDING - self.scroll,
+            x: bounds.origin.x + self.sizes.input_padding - self.scroll,
             y: bounds.origin.y + (bounds.size.height - height) / 2.0,
         }
     }
@@ -158,7 +170,8 @@ impl TextInput {
     }
 
     fn reveal(&mut self, bounds: Rect) {
-        let inner = (bounds.size.width - 2.0 * PADDING - CARET_WIDTH).max(0.0);
+        let inner =
+            (bounds.size.width - 2.0 * self.sizes.input_padding - self.sizes.caret_width).max(0.0);
         if self.text.measure(bounds.size).width <= inner {
             self.scroll = 0.0;
             return;
@@ -275,7 +288,7 @@ impl Widget for TextInput {
             if (elapsed / BLINK_MS).is_multiple_of(2) {
                 let x = (origin.x + self.text.caret_x(self.cursor())).round();
                 painter.fill_rect(
-                    Rect::new(x, origin.y, CARET_WIDTH, size.height),
+                    Rect::new(x, origin.y, self.sizes.caret_width, size.height),
                     self.style.text,
                 );
             }

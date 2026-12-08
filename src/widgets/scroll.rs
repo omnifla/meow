@@ -2,12 +2,8 @@ use std::cell::Cell;
 
 use crate::base::{Event, Point, Rect, Size, Widget};
 use crate::render::Painter;
-use crate::style::Color;
+use crate::style::{Color, Sizes, Theme};
 
-const GUTTER: f32 = 10.0;
-const THUMB_WIDTH: f32 = 4.0;
-const THUMB_INSET: f32 = 3.0;
-const MIN_THUMB: f32 = 24.0;
 const AWAY: Point = Point {
     x: f32::NEG_INFINITY,
     y: f32::NEG_INFINITY,
@@ -18,16 +14,19 @@ pub struct Scroll {
     height: Option<f32>,
     background: Option<Color>,
     thumb: Color,
+    sizes: Sizes,
     offset: Cell<f32>,
 }
 
 impl Scroll {
     pub fn new(child: impl Widget + 'static) -> Self {
+        let theme = Theme::current();
         Self {
             child: Box::new(child),
             height: None,
             background: None,
-            thumb: Color::rgba(1.0, 1.0, 1.0, 0.35),
+            thumb: theme.colors.scrollbar,
+            sizes: theme.sizes,
             offset: Cell::new(0.0),
         }
     }
@@ -46,7 +45,7 @@ impl Scroll {
         Rect::new(
             bounds.origin.x,
             bounds.origin.y,
-            (bounds.size.width - GUTTER).max(0.0),
+            (bounds.size.width - self.sizes.scroll_gutter).max(0.0),
             bounds.size.height,
         )
     }
@@ -72,7 +71,7 @@ fn masked(event: &Event, bounds: Rect) -> Event {
 
 impl Widget for Scroll {
     fn measure(&self, available: Size) -> Size {
-        let natural = self.child.measure(available).width + GUTTER;
+        let natural = self.child.measure(available).width + self.sizes.scroll_gutter;
         let width = if available.width.is_finite() {
             natural.min(available.width)
         } else {
@@ -108,13 +107,16 @@ impl Widget for Scroll {
 
         if max > 0.0 {
             let track = viewport.size.height;
-            let thumb = (track * track / content).clamp(MIN_THUMB.min(track), track);
+            let thumb =
+                (track * track / content).clamp(self.sizes.scrollbar_min_length.min(track), track);
             let y = bounds.origin.y + (track - thumb) * offset / max;
             painter.fill_rect(
                 Rect::new(
-                    bounds.origin.x + bounds.size.width - THUMB_WIDTH - THUMB_INSET,
+                    bounds.origin.x + bounds.size.width
+                        - self.sizes.scrollbar_width
+                        - self.sizes.scrollbar_inset,
                     y,
-                    THUMB_WIDTH,
+                    self.sizes.scrollbar_width,
                     thumb,
                 ),
                 self.thumb,

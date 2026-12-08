@@ -1,3 +1,7 @@
+mod theme;
+
+pub use theme::{Colors, Sizes, Theme};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Color {
     pub r: f32,

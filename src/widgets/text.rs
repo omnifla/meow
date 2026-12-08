@@ -8,7 +8,7 @@ use cosmic_text::{
 use crate::base::{Point, Rect, Size, Widget};
 use crate::reactive::{self, Deps};
 use crate::render::{GlyphImage, Painter};
-use crate::style::Color;
+use crate::style::{Color, Theme};
 
 struct Fonts {
     system: FontSystem,
@@ -79,6 +79,12 @@ impl Text {
             wrap_width: Cell::new(None),
             deps: RefCell::new(Deps::default()),
         }
+    }
+
+    /// Body text in the theme's font size and text color.
+    pub fn themed(content: &str) -> Self {
+        let theme = Theme::current();
+        Self::new(content, theme.sizes.font, theme.colors.text)
     }
 
     pub fn bind(size: f32, color: Color, source: impl Fn() -> String + 'static) -> Self {

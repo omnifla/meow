@@ -1,56 +1,45 @@
 use meow::base::Size;
 use meow::reactive::Signal;
-use meow::style::Color;
-use meow::widgets::{Button, ButtonStyle, Flex, InputStyle, Panel, Scroll, Slot, Text, TextInput};
-
-const WHITE: Color = Color::rgba(1.0, 1.0, 1.0, 1.0);
+use meow::style::{Color, Theme};
+use meow::widgets::{Button, Flex, Panel, Scroll, Slot, Text, TextInput};
 
 fn build_ui() -> Flex {
+    let Theme { colors, sizes } = Theme::current();
     let count = Signal::new(0u32);
 
-    let style = ButtonStyle {
-        normal: Color::rgba(0.35, 0.6, 1.0, 1.0),
-        hovered: Color::rgba(0.5, 0.72, 1.0, 1.0),
-        pressed: Color::rgba(0.2, 0.4, 0.8, 1.0),
-    };
     let button = Button::new(
         Size {
             width: 80.0,
             height: 80.0,
         },
-        style,
+        Default::default(),
     )
-    .label(Text::new("Click", 16.0, WHITE))
+    .label(Text::themed("Click"))
     .on_click({
         let count = count.clone();
         move || count.update(|n| *n += 1)
     });
 
-    let counter = Text::bind(24.0, WHITE, move || {
+    let counter = Text::bind(sizes.font_large, colors.text, move || {
         format!("Clicked {} times", count.get())
     });
     let name = Signal::new(String::new());
     let input = TextInput::new(
         Size {
             width: 240.0,
-            height: 36.0,
+            height: sizes.control_height,
         },
-        InputStyle {
-            background: Color::rgba(0.15, 0.15, 0.2, 1.0),
-            focused: Color::rgba(0.2, 0.22, 0.32, 1.0),
-            selection: Color::rgba(0.3, 0.5, 1.0, 0.5),
-            text: WHITE,
-        },
+        Default::default(),
         name.clone(),
     )
     .on_submit(|text| println!("submitted: {text}"));
-    let greeting = Text::bind(18.0, WHITE, move || format!("Hello, {}!", name.get()));
-    let items = (1..=30).fold(Flex::column().gap(6.0), |column, n| {
-        column.child(Text::new(&format!("Item {n}"), 16.0, WHITE))
+    let greeting = Text::bind(18.0, colors.text, move || format!("Hello, {}!", name.get()));
+    let items = (1..=30).fold(Flex::column().gap(sizes.gap / 2.0), |column, n| {
+        column.child(Text::themed(&format!("Item {n}")))
     });
     Flex::column()
-        .padding(16.0)
-        .gap(12.0)
+        .padding(sizes.padding)
+        .gap(sizes.gap)
         .child(Panel {
             size: Size { width: 240.0, height: 60.0 },
             color: Color::rgba(1.0, 0.45, 0.7, 1.0),
@@ -58,26 +47,22 @@ fn build_ui() -> Flex {
         .child(input).child(greeting)
         .child(counter)
         .child(
-            Text::new(
+            Text::themed(
                 "meow is a declarative, reactive UI framework for Rust. Resize the window and this paragraph rewraps to fit.",
-                16.0,
-                WHITE,
             )
             .wrap(),
         )
                 .child(
             Flex::row()
-                .gap(12.0)
+                .gap(sizes.gap)
                 .child(Panel {
                     size: Size { width: 40.0, height: 40.0 },
                     color: Color::rgba(0.7, 0.5, 1.0, 1.0),
                 })
                 .slot(
                     Slot::new(
-                        Text::new(
+                        Text::themed(
                             "This text sits next to a swatch in a row, and it shrinks and wraps to fit whatever room is left.",
-                            16.0,
-                            WHITE,
                         )
                         .wrap(),
                     )
@@ -86,7 +71,7 @@ fn build_ui() -> Flex {
         )
         .child(
             Flex::row()
-                .gap(12.0)
+                .gap(sizes.gap)
                 .child(button)
                 .slot(
                     Slot::new(Panel {
@@ -101,7 +86,7 @@ fn build_ui() -> Flex {
                 }),
         )
         .slot(
-            Slot::new(Scroll::new(items).background(Color::rgba(0.12, 0.12, 0.16, 1.0)))
+            Slot::new(Scroll::new(items).background(colors.surface))
                 .grow(1.0),
         )
 }
