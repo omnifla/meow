@@ -70,7 +70,7 @@ Adding a widget usually means: a new file in `src/widgets`, an export in `src/wi
 
 `cargo test --features desktop` must pass.
 
-Test widget logic without a window by feeding events directly and recording what a fake `Painter` receives. `tests/button.rs` and `tests/scroll.rs` show the pattern.
+Test widget logic without a window by feeding events directly and recording what a fake `Painter` receives. `tests/it/button.rs` and `tests/it/scroll.rs` show the pattern. All tests share one binary, so add a new file as a `mod` in `tests/it/main.rs`.
 
 ## Debugging graphics
 
