@@ -76,6 +76,7 @@ pub struct WgpuRenderer {
     glyphs: HashMap<u64, Option<Slot>>,
     uploads: Vec<Upload>,
     clips: Vec<Rect>,
+    srgb: bool,
 }
 
 impl WgpuRenderer {
@@ -195,6 +196,7 @@ impl WgpuRenderer {
             packer: Packer::new(),
             glyphs: HashMap::new(),
             clips: Vec::new(),
+            srgb: format.is_srgb(),
             uploads: vec![Upload {
                 x: 0,
                 y: 0,
@@ -202,6 +204,15 @@ impl WgpuRenderer {
                 height: WHITE_SIZE,
                 data: vec![255; (WHITE_SIZE * WHITE_SIZE) as usize],
             }],
+        }
+    }
+
+    // sRGB targets encode on write, so they need linear input. Others store values as given.
+    fn target_color(&self, color: Color) -> Color {
+        if self.srgb {
+            color.to_linear()
+        } else {
+            color
         }
     }
 
@@ -278,6 +289,7 @@ impl WgpuRenderer {
             );
         }
 
+        let clear = self.target_color(clear);
         self.scratch.clear();
         for value in &self.vertices {
             self.scratch.extend_from_slice(&value.to_ne_bytes());
@@ -361,6 +373,7 @@ impl WgpuRenderer {
             },
             None => (rect, uv),
         };
+        let color = self.target_color(color);
         let Size { width, height } = self.viewport;
         let x0 = rect.origin.x / width * 2.0 - 1.0;
         let y0 = 1.0 - rect.origin.y / height * 2.0;
