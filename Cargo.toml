@@ -27,5 +27,9 @@ required-features = ["desktop"]
 name = "counter"
 required-features = ["desktop"]
 
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
