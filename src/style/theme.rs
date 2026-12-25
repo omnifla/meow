@@ -97,14 +97,14 @@ impl Theme {
 
     /// The theme every widget built on this thread reads its defaults from.
     pub fn current() -> Self {
-        CURRENT.with(|current| current.get())
+        CURRENT.get()
     }
 
     /// Replaces the shared theme. Widgets read it when they are constructed,
     /// so call this before building the UI. The window background is read on
     /// every frame.
     pub fn set(theme: Theme) {
-        CURRENT.with(|current| current.set(theme));
+        CURRENT.set(theme);
     }
 }
 

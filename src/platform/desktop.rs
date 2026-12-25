@@ -246,13 +246,8 @@ impl Gpu {
         };
         let t1 = Instant::now();
 
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        let _ = reactive::take_wake();
+        let view = frame.texture.create_view(&Default::default());
+        let mut encoder = self.device.create_command_encoder(&Default::default());
         let bounds = self.bounds();
         self.renderer.begin(bounds.size);
         self.ui.paint(bounds, &mut self.renderer);
@@ -281,9 +276,6 @@ struct App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gpu.is_some() {
-            return;
-        }
         if let Some(ui) = self.ui.take() {
             let gpu = Gpu::new(event_loop, &self.title, ui);
             gpu.window.request_redraw();
@@ -301,11 +293,8 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let flow = match self.gpu.as_ref().and_then(|gpu| gpu.wake) {
-            Some(deadline) => ControlFlow::WaitUntil(deadline),
-            None => ControlFlow::Wait,
-        };
-        event_loop.set_control_flow(flow);
+        let wake = self.gpu.as_ref().and_then(|gpu| gpu.wake);
+        event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {

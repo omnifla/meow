@@ -9,9 +9,7 @@ repository = "https://github.com/omnifla/meow"
 [features]
 default = []
 wgpu = ["dep:wgpu"]
-winit = ["dep:winit"]
-desktop = ["wgpu", "winit", "dep:pollster", "dep:arboard"]
-a11y = []
+desktop = ["wgpu", "dep:winit", "dep:pollster", "dep:arboard"]
 
 [dependencies]
 taffy = "0.10"

@@ -1,4 +1,3 @@
-use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use super::Text;
@@ -43,31 +42,8 @@ pub struct TextInput {
     scroll: f32,
     focused: bool,
     dragging: bool,
-    last_input: Cell<Instant>,
+    last_input: Instant,
     on_submit: Option<SubmitHandler>,
-}
-
-fn clamp(text: &str, index: usize) -> usize {
-    let mut index = index.min(text.len());
-    while !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
-}
-
-fn prev_boundary(text: &str, cursor: usize) -> usize {
-    text[..cursor]
-        .char_indices()
-        .next_back()
-        .map(|(index, _)| index)
-        .unwrap_or(0)
-}
-
-fn next_boundary(text: &str, cursor: usize) -> usize {
-    text[cursor..]
-        .chars()
-        .next()
-        .map_or(cursor, |ch| cursor + ch.len_utf8())
 }
 
 impl TextInput {
@@ -87,7 +63,7 @@ impl TextInput {
             scroll: 0.0,
             focused: false,
             dragging: false,
-            last_input: Cell::new(Instant::now()),
+            last_input: Instant::now(),
             on_submit: None,
         }
     }
@@ -98,11 +74,13 @@ impl TextInput {
     }
 
     fn cursor(&self) -> usize {
-        self.value.with(|text| clamp(text, self.cursor))
+        self.value
+            .with(|text| text.floor_char_boundary(self.cursor))
     }
 
     fn anchor(&self) -> usize {
-        self.value.with(|text| clamp(text, self.anchor))
+        self.value
+            .with(|text| text.floor_char_boundary(self.anchor))
     }
 
     fn selection(&self) -> Option<(usize, usize)> {
@@ -115,10 +93,6 @@ impl TextInput {
         Some(self.value.with(|text| text[start..end].to_string()))
     }
 
-    fn touch(&self) {
-        self.last_input.set(Instant::now());
-    }
-
     fn move_to(&mut self, index: usize, extend: bool) -> bool {
         let before = (self.cursor, self.anchor);
         self.cursor = index;
@@ -128,14 +102,18 @@ impl TextInput {
         (self.cursor, self.anchor) != before
     }
 
-    fn delete_selection(&mut self) -> bool {
-        let Some((start, end)) = self.selection() else {
+    fn remove(&mut self, (start, end): (usize, usize)) -> bool {
+        if start == end {
             return false;
-        };
+        }
         self.value.update(|text| text.replace_range(start..end, ""));
         self.cursor = start;
         self.anchor = start;
         true
+    }
+
+    fn delete_selection(&mut self) -> bool {
+        self.selection().is_some_and(|range| self.remove(range))
     }
 
     fn insert_str(&mut self, content: &str) {
@@ -164,26 +142,17 @@ impl TextInput {
     }
 
     fn hit(&self, bounds: Rect, point: Point) -> usize {
-        let origin = self.text_origin(bounds);
-        self.value
-            .with(|text| clamp(text, self.text.hit(point.x - origin.x)))
+        self.text.hit(point.x - self.text_origin(bounds).x)
     }
 
     fn reveal(&mut self, bounds: Rect) {
-        let inner =
-            (bounds.size.width - 2.0 * self.sizes.input_padding - self.sizes.caret_width).max(0.0);
+        let inner = (self.inner(bounds).size.width - self.sizes.caret_width).max(0.0);
         if self.text.measure(bounds.size).width <= inner {
             self.scroll = 0.0;
             return;
         }
         let caret = self.text.caret_x(self.cursor());
-        if caret - self.scroll > inner {
-            self.scroll = caret - inner;
-        }
-        if caret < self.scroll {
-            self.scroll = caret;
-        }
-        self.scroll = self.scroll.max(0.0);
+        self.scroll = self.scroll.clamp(caret - inner, caret).max(0.0);
     }
 
     fn press(&mut self, key: Key, modifiers: Modifiers) -> bool {
@@ -193,14 +162,16 @@ impl TextInput {
             Key::Left => match self.selection() {
                 Some((start, _)) if !extend => self.move_to(start, false),
                 _ => {
-                    let to = self.value.with(|text| prev_boundary(text, cursor));
+                    let to = self
+                        .value
+                        .with(|text| text.floor_char_boundary(cursor.saturating_sub(1)));
                     self.move_to(to, extend)
                 }
             },
             Key::Right => match self.selection() {
                 Some((_, end)) if !extend => self.move_to(end, false),
                 _ => {
-                    let to = self.value.with(|text| next_boundary(text, cursor));
+                    let to = self.value.with(|text| text.ceil_char_boundary(cursor + 1));
                     self.move_to(to, extend)
                 }
             },
@@ -210,30 +181,14 @@ impl TextInput {
                 self.move_to(end, extend)
             }
             Key::Backspace => {
-                if self.delete_selection() {
-                    return true;
-                }
-                if cursor == 0 {
-                    return false;
-                }
-                let start = self.value.with(|text| prev_boundary(text, cursor));
-                self.value
-                    .update(|text| text.replace_range(start..cursor, ""));
-                self.cursor = start;
-                self.anchor = start;
-                true
+                let start = self
+                    .value
+                    .with(|text| text.floor_char_boundary(cursor.saturating_sub(1)));
+                self.remove(self.selection().unwrap_or((start, cursor)))
             }
             Key::Delete => {
-                if self.delete_selection() {
-                    return true;
-                }
-                let end = self.value.with(|text| next_boundary(text, cursor));
-                if end == cursor {
-                    return false;
-                }
-                self.value
-                    .update(|text| text.replace_range(cursor..end, ""));
-                true
+                let end = self.value.with(|text| text.ceil_char_boundary(cursor + 1));
+                self.remove(self.selection().unwrap_or((cursor, end)))
             }
             Key::Enter => {
                 let text = self.value.get();
@@ -284,7 +239,7 @@ impl Widget for TextInput {
         );
 
         if self.focused {
-            let elapsed = self.last_input.get().elapsed().as_millis();
+            let elapsed = self.last_input.elapsed().as_millis();
             if (elapsed / BLINK_MS).is_multiple_of(2) {
                 let x = (origin.x + self.text.caret_x(self.cursor())).round();
                 painter.fill_rect(
@@ -352,7 +307,7 @@ impl Widget for TextInput {
         };
 
         if changed {
-            self.touch();
+            self.last_input = Instant::now();
             self.reveal(bounds);
         }
         changed

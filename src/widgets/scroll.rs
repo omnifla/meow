@@ -41,22 +41,17 @@ impl Scroll {
         self
     }
 
-    fn viewport(&self, bounds: Rect) -> Rect {
-        Rect::new(
-            bounds.origin.x,
-            bounds.origin.y,
-            (bounds.size.width - self.sizes.scroll_gutter).max(0.0),
-            bounds.size.height,
-        )
-    }
-
-    fn content_height(&self, width: f32) -> f32 {
-        self.child
-            .measure(Size {
-                width,
-                height: f32::INFINITY,
-            })
-            .height
+    fn layout(&self, bounds: Rect) -> (Rect, f32, f32) {
+        let width = (bounds.size.width - self.sizes.scroll_gutter).max(0.0);
+        let available = Size {
+            width,
+            height: f32::INFINITY,
+        };
+        let content = self.child.measure(available).height;
+        let max = (content - bounds.size.height).max(0.0);
+        let offset = self.offset.get().clamp(0.0, max);
+        let child = Rect::new(bounds.origin.x, bounds.origin.y - offset, width, content);
+        (child, max, offset)
     }
 }
 
@@ -72,13 +67,8 @@ fn masked(event: &Event, bounds: Rect) -> Event {
 impl Widget for Scroll {
     fn measure(&self, available: Size) -> Size {
         let natural = self.child.measure(available).width + self.sizes.scroll_gutter;
-        let width = if available.width.is_finite() {
-            natural.min(available.width)
-        } else {
-            natural
-        };
         Size {
-            width,
+            width: natural.min(available.width),
             height: self.height.unwrap_or(0.0),
         }
     }
@@ -88,27 +78,16 @@ impl Widget for Scroll {
             painter.fill_rect(bounds, color);
         }
 
-        let viewport = self.viewport(bounds);
-        let content = self.content_height(viewport.size.width);
-        let max = (content - viewport.size.height).max(0.0);
-        let offset = self.offset.get().clamp(0.0, max);
+        let (child, max, offset) = self.layout(bounds);
         self.offset.set(offset);
 
         painter.push_clip(bounds);
-        self.child.paint(
-            Rect::new(
-                viewport.origin.x,
-                viewport.origin.y - offset,
-                viewport.size.width,
-                content,
-            ),
-            painter,
-        );
+        self.child.paint(child, painter);
 
         if max > 0.0 {
-            let track = viewport.size.height;
-            let thumb =
-                (track * track / content).clamp(self.sizes.scrollbar_min_length.min(track), track);
+            let track = bounds.size.height;
+            let thumb = (track * track / child.size.height)
+                .clamp(self.sizes.scrollbar_min_length.min(track), track);
             let y = bounds.origin.y + (track - thumb) * offset / max;
             painter.fill_rect(
                 Rect::new(
@@ -126,10 +105,7 @@ impl Widget for Scroll {
     }
 
     fn event(&mut self, bounds: Rect, event: &Event) -> bool {
-        let viewport = self.viewport(bounds);
-        let content = self.content_height(viewport.size.width);
-        let max = (content - viewport.size.height).max(0.0);
-        let offset = self.offset.get().clamp(0.0, max);
+        let (child, max, offset) = self.layout(bounds);
 
         if let Event::Scroll(point, delta) = event {
             if !bounds.contains(*point) {
@@ -141,12 +117,6 @@ impl Widget for Scroll {
         }
 
         self.offset.set(offset);
-        let child_bounds = Rect::new(
-            viewport.origin.x,
-            viewport.origin.y - offset,
-            viewport.size.width,
-            content,
-        );
-        self.child.event(child_bounds, &masked(event, bounds))
+        self.child.event(child, &masked(event, bounds))
     }
 }

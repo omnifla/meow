@@ -1,33 +1,19 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use meow::base::{Event, Key, Modifiers, Point, Rect, Size, Widget};
+use meow::base::{Event, Key, Modifiers, Point, Rect, Widget};
 use meow::clipboard;
 use meow::reactive::Signal;
-use meow::style::Color;
 use meow::widgets::{InputStyle, TextInput};
 
 const INSIDE: Point = Point { x: 20.0, y: 10.0 };
 const OUTSIDE: Point = Point { x: 500.0, y: 500.0 };
 
 fn setup() -> (TextInput, Signal<String>, Rect) {
-    let color = Color::rgba(1.0, 1.0, 1.0, 1.0);
-    let style = InputStyle {
-        background: color,
-        focused: color,
-        text: color,
-        selection: color,
-    };
     let value = Signal::new(String::new());
-    let input = TextInput::new(
-        Size {
-            width: 200.0,
-            height: 30.0,
-        },
-        style,
-        value.clone(),
-    );
-    (input, value, Rect::new(0.0, 0.0, 200.0, 30.0))
+    let bounds = Rect::new(0.0, 0.0, 200.0, 30.0);
+    let input = TextInput::new(bounds.size, InputStyle::default(), value.clone());
+    (input, value, bounds)
 }
 
 fn focus(input: &mut TextInput, bounds: Rect) {
