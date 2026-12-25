@@ -26,7 +26,7 @@ Then:
 ```
 git clone https://github.com/omnifla/meow.git
 cd meow
-cargo test --features desktop
+cargo test
 cargo run --example hello_window --features desktop
 ```
 
@@ -68,7 +68,7 @@ Adding a widget usually means: a new file in `src/widgets`, an export in `src/wi
 
 ## Tests
 
-`cargo test --features desktop` must pass.
+`cargo test` must pass. It builds without the window and GPU crates; clippy with `--all-features` type-checks the desktop code.
 
 Test widget logic without a window by feeding events directly and recording what a fake `Painter` receives. `tests/button.rs` and `tests/scroll.rs` show the pattern.
 
