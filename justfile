@@ -8,4 +8,4 @@ fmt:
     cargo fmt
 
 run example:
-    cargo run --example {{example}} --features wgpu,winit
+    cargo run --example {{example}} --features desktop
