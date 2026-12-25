@@ -31,5 +31,56 @@ required-features = ["desktop"]
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
-opt-level = 3
 debug = false
+
+# Text shaping, rasterizing and layout run every frame and are too slow unoptimized.
+[profile.dev.package.cosmic-text]
+opt-level = 3
+
+[profile.dev.package.swash]
+opt-level = 3
+
+[profile.dev.package.harfrust]
+opt-level = 3
+
+[profile.dev.package.skrifa]
+opt-level = 3
+
+[profile.dev.package.read-fonts]
+opt-level = 3
+
+[profile.dev.package.font-types]
+opt-level = 3
+
+[profile.dev.package.zeno]
+opt-level = 3
+
+[profile.dev.package.yazi]
+opt-level = 3
+
+[profile.dev.package.fontdb]
+opt-level = 3
+
+[profile.dev.package.ttf-parser]
+opt-level = 3
+
+[profile.dev.package.taffy]
+opt-level = 3
+
+[profile.dev.package.grid]
+opt-level = 3
+
+[profile.dev.package.unicode-bidi]
+opt-level = 3
+
+[profile.dev.package.unicode-linebreak]
+opt-level = 3
+
+[profile.dev.package.unicode-script]
+opt-level = 3
+
+[profile.dev.package.unicode-segmentation]
+opt-level = 3
+
+[profile.dev.package.rustc-hash]
+opt-level = 3
