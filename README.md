@@ -22,7 +22,7 @@ fn main() {
     let count = Signal::new(0u32);
 
     let button = Button::new(Size { width: 120.0, height: 40.0 }, Default::default())
-        .label(Text::themed("Add one"))
+        .label(Text::new("Add one", theme.sizes.font, theme.colors.primary_text))
         .on_click({
             let count = count.clone();
             move || count.update(|n| *n += 1)

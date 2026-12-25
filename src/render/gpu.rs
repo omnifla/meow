@@ -5,7 +5,7 @@ use crate::base::{Point, Rect, Size};
 use crate::style::Color;
 
 const SHADER: &str = include_str!("rect.wgsl");
-const FLOATS_PER_VERTEX: usize = 8;
+const BYTES_PER_VERTEX: u64 = 32;
 const INITIAL_CAPACITY: u64 = 4096;
 const ATLAS_SIZE: u32 = 2048;
 const ATLAS_PADDING: u32 = 1;
@@ -68,14 +68,13 @@ pub struct WgpuRenderer {
     bind_group: wgpu::BindGroup,
     texture: wgpu::Texture,
     buffer: wgpu::Buffer,
-    capacity: u64,
-    vertices: Vec<f32>,
-    scratch: Vec<u8>,
+    vertices: Vec<u8>,
     viewport: Size,
     packer: Packer,
     glyphs: HashMap<u64, Option<Slot>>,
     uploads: Vec<Upload>,
     clips: Vec<Rect>,
+    srgb: bool,
 }
 
 impl WgpuRenderer {
@@ -100,63 +99,16 @@ impl WgpuRenderer {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("meow atlas layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        multisampled: false,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("meow atlas"),
-            layout: &bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
-
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&bind_group_layout)],
-            immediate_size: 0,
-        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("meow rect"),
-            layout: Some(&layout),
+            layout: None,
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: (FLOATS_PER_VERTEX * 4) as u64,
+                    array_stride: BYTES_PER_VERTEX,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![
                         0 => Float32x2,
@@ -183,18 +135,32 @@ impl WgpuRenderer {
             cache: None,
         });
 
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("meow atlas"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+
         Self {
             pipeline,
             bind_group,
             texture,
             buffer: Self::create_buffer(device, INITIAL_CAPACITY),
-            capacity: INITIAL_CAPACITY,
             vertices: Vec::new(),
-            scratch: Vec::new(),
             viewport: Size::default(),
             packer: Packer::new(),
             glyphs: HashMap::new(),
             clips: Vec::new(),
+            srgb: format.is_srgb(),
             uploads: vec![Upload {
                 x: 0,
                 y: 0,
@@ -202,6 +168,15 @@ impl WgpuRenderer {
                 height: WHITE_SIZE,
                 data: vec![255; (WHITE_SIZE * WHITE_SIZE) as usize],
             }],
+        }
+    }
+
+    // sRGB targets encode on write, so they need linear input. Others store values as given.
+    fn target_color(&self, color: Color) -> Color {
+        if self.srgb {
+            color.to_linear()
+        } else {
+            color
         }
     }
 
@@ -221,11 +196,7 @@ impl WgpuRenderer {
 
     fn clip_quad(rect: Rect, uv: [f32; 4], clip: Rect) -> Option<(Rect, [f32; 4])> {
         let visible = Self::intersect(rect, clip);
-        if visible.size.width <= 0.0
-            || visible.size.height <= 0.0
-            || rect.size.width <= 0.0
-            || rect.size.height <= 0.0
-        {
+        if visible.size.width <= 0.0 || visible.size.height <= 0.0 {
             return None;
         }
         let [u0, v0, u1, v1] = uv;
@@ -255,20 +226,17 @@ impl WgpuRenderer {
         for upload in self.uploads.drain(..) {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &self.texture,
-                    mip_level: 0,
                     origin: wgpu::Origin3d {
                         x: upload.x,
                         y: upload.y,
                         z: 0,
                     },
-                    aspect: wgpu::TextureAspect::All,
+                    ..self.texture.as_image_copy()
                 },
                 &upload.data,
                 wgpu::TexelCopyBufferLayout {
-                    offset: 0,
                     bytes_per_row: Some(upload.width),
-                    rows_per_image: None,
+                    ..Default::default()
                 },
                 wgpu::Extent3d {
                     width: upload.width,
@@ -278,19 +246,13 @@ impl WgpuRenderer {
             );
         }
 
-        self.scratch.clear();
-        for value in &self.vertices {
-            self.scratch.extend_from_slice(&value.to_ne_bytes());
-        }
-        let needed = self.scratch.len() as u64;
+        let clear = self.target_color(clear);
+        let needed = self.vertices.len() as u64;
 
-        if needed > self.capacity {
-            self.capacity = needed.next_power_of_two();
-            self.buffer = Self::create_buffer(device, self.capacity);
+        if needed > self.buffer.size() {
+            self.buffer = Self::create_buffer(device, needed.next_power_of_two());
         }
-        if needed > 0 {
-            queue.write_buffer(&self.buffer, 0, &self.scratch);
-        }
+        queue.write_buffer(&self.buffer, 0, &self.vertices);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("meow"),
@@ -308,17 +270,14 @@ impl WgpuRenderer {
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
+            ..Default::default()
         });
 
         if needed > 0 {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_vertex_buffer(0, self.buffer.slice(0..needed));
-            pass.draw(0..(self.vertices.len() / FLOATS_PER_VERTEX) as u32, 0..1);
+            pass.draw(0..(needed / BYTES_PER_VERTEX) as u32, 0..1);
         }
     }
 
@@ -361,6 +320,7 @@ impl WgpuRenderer {
             },
             None => (rect, uv),
         };
+        let color = self.target_color(color);
         let Size { width, height } = self.viewport;
         let x0 = rect.origin.x / width * 2.0 - 1.0;
         let y0 = 1.0 - rect.origin.y / height * 2.0;
@@ -377,8 +337,9 @@ impl WgpuRenderer {
             (x0, y1, u0, v1),
         ];
         for (x, y, u, v) in corners {
-            self.vertices
-                .extend_from_slice(&[x, y, u, v, color.r, color.g, color.b, color.a]);
+            for value in [x, y, u, v, color.r, color.g, color.b, color.a] {
+                self.vertices.extend_from_slice(&value.to_ne_bytes());
+            }
         }
     }
 }

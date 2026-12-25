@@ -50,9 +50,7 @@ examples        runnable demos
 ## Feature flags
 
 - `wgpu`: the GPU renderer
-- `winit`: window and input handling
-- `desktop`: turns on both, plus clipboard support
-- `a11y`: reserved for accessibility, not implemented yet
+- `desktop`: turns on `wgpu`, plus windowing, input and clipboard support
 
 The core crate builds without any of them.
 

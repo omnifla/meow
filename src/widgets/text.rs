@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use cosmic_text::{
@@ -24,7 +24,6 @@ thread_local! {
 
 fn shape(buffer: &mut Buffer, system: &mut FontSystem, content: &str) {
     buffer.set_text(system, content, &Attrs::new(), Shaping::Advanced, None);
-    buffer.shape_until_scroll(system, true);
 }
 
 fn glyph_key(key: CacheKey) -> u64 {
@@ -54,17 +53,14 @@ pub struct Text {
     color: Color,
     line_height: f32,
     wrap: bool,
-    wrap_width: Cell<Option<f32>>,
     deps: RefCell<Deps>,
 }
 
 impl Text {
     pub fn new(content: &str, size: f32, color: Color) -> Self {
         let line_height = (size * 1.25).round();
-        let buffer = FONTS.with(|fonts| {
-            let mut fonts = fonts.borrow_mut();
+        let buffer = FONTS.with_borrow_mut(|fonts| {
             let mut buffer = Buffer::new(&mut fonts.system, Metrics::new(size, line_height));
-            buffer.set_size(&mut fonts.system, None, None);
             shape(&mut buffer, &mut fonts.system, content);
             buffer
         });
@@ -76,7 +72,6 @@ impl Text {
             color,
             line_height,
             wrap: false,
-            wrap_width: Cell::new(None),
             deps: RefCell::new(Deps::default()),
         }
     }
@@ -117,12 +112,10 @@ impl Text {
 
     pub fn hit(&self, x: f32) -> usize {
         self.sync();
-        let buffer = self.buffer.borrow();
-        let end = self.content.borrow().len();
-        buffer
+        self.buffer
+            .borrow()
             .hit(x, self.line_height / 2.0)
-            .map(|cursor| cursor.index.min(end))
-            .unwrap_or(end)
+            .map_or_else(|| self.content.borrow().len(), |cursor| cursor.index)
     }
 
     fn sync(&self) {
@@ -137,8 +130,7 @@ impl Text {
         if next == *self.content.borrow() {
             return;
         }
-        FONTS.with(|fonts| {
-            let mut fonts = fonts.borrow_mut();
+        FONTS.with_borrow_mut(|fonts| {
             shape(&mut self.buffer.borrow_mut(), &mut fonts.system, &next);
         });
         *self.content.borrow_mut() = next;
@@ -149,16 +141,13 @@ impl Text {
             return;
         }
         let target = width.is_finite().then(|| width.max(1.0));
-        if self.wrap_width.get() == target {
+        if self.buffer.borrow().size().0 == target {
             return;
         }
-        FONTS.with(|fonts| {
-            let mut fonts = fonts.borrow_mut();
+        FONTS.with_borrow_mut(|fonts| {
             let mut buffer = self.buffer.borrow_mut();
             buffer.set_size(&mut fonts.system, target, None);
-            buffer.shape_until_scroll(&mut fonts.system, true);
         });
-        self.wrap_width.set(target);
     }
 }
 
@@ -182,8 +171,8 @@ impl Widget for Text {
     fn paint(&self, bounds: Rect, painter: &mut dyn Painter) {
         self.sync();
         self.fit(bounds.size.width);
-        FONTS.with(|fonts| {
-            let Fonts { system, cache } = &mut *fonts.borrow_mut();
+        FONTS.with_borrow_mut(|fonts| {
+            let Fonts { system, cache } = fonts;
             let buffer = self.buffer.borrow();
             for run in buffer.layout_runs() {
                 let line_y = run.line_y.round();

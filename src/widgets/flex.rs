@@ -7,47 +7,41 @@ use crate::render::Painter;
 
 pub struct Slot {
     widget: Box<dyn Widget>,
-    padding: f32,
-    grow: f32,
-    shrink: f32,
-    align: Align,
+    item: Item,
 }
 
 impl Slot {
     pub fn new(widget: impl Widget + 'static) -> Self {
         Self {
             widget: Box::new(widget),
-            padding: 0.0,
-            grow: 0.0,
-            shrink: 0.0,
-            align: Align::default(),
+            item: Item::default(),
         }
     }
 
     pub fn padding(mut self, padding: f32) -> Self {
-        self.padding = padding;
+        self.item.padding = padding;
         self
     }
 
     pub fn grow(mut self, grow: f32) -> Self {
-        self.grow = grow;
+        self.item.grow = grow;
         self
     }
 
     pub fn shrink(mut self, shrink: f32) -> Self {
-        self.shrink = shrink;
+        self.item.shrink = shrink;
         self
     }
 
     pub fn align(mut self, align: Align) -> Self {
-        self.align = align;
+        self.item.align = align;
         self
     }
 }
 
 const CACHE_ENTRIES: usize = 8;
 
-type Key = (Option<u32>, Option<u32>, u32, u32);
+type Key = (Fixed, Size);
 
 #[derive(Default)]
 struct Cache {
@@ -56,9 +50,7 @@ struct Cache {
 }
 
 pub struct Flex {
-    direction: Direction,
-    gap: f32,
-    padding: f32,
+    spec: Spec,
     slots: Vec<Slot>,
     cache: RefCell<Cache>,
 }
@@ -73,12 +65,12 @@ impl Flex {
     }
 
     pub fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap;
+        self.spec.gap = gap;
         self
     }
 
     pub fn padding(mut self, padding: f32) -> Self {
-        self.padding = padding;
+        self.spec.padding = padding;
         self
     }
 
@@ -93,21 +85,18 @@ impl Flex {
 
     fn new(direction: Direction) -> Self {
         Self {
-            direction,
-            gap: 0.0,
-            padding: 0.0,
+            spec: Spec {
+                direction,
+                gap: 0.0,
+                padding: 0.0,
+            },
             slots: Vec::new(),
             cache: RefCell::new(Cache::default()),
         }
     }
 
     fn solve(&self, fixed: Fixed, limit: Size) -> (Size, Vec<Rect>) {
-        let key = (
-            fixed.width.map(f32::to_bits),
-            fixed.height.map(f32::to_bits),
-            limit.width.to_bits(),
-            limit.height.to_bits(),
-        );
+        let key = (fixed, limit);
         let revision = reactive::revision();
         {
             let mut cache = self.cache.borrow_mut();
@@ -129,45 +118,29 @@ impl Flex {
     }
 
     fn compute(&self, fixed: Fixed, limit: Size) -> (Size, Vec<Rect>) {
-        let items: Vec<Item> = self
-            .slots
-            .iter()
-            .map(|slot| Item {
-                size: Size::default(),
-                padding: slot.padding,
-                grow: slot.grow,
-                shrink: slot.shrink,
-                align: slot.align,
-            })
-            .collect();
-
-        let spec = Spec {
-            direction: self.direction,
-            gap: self.gap,
-            padding: self.padding,
-        };
-        let slots = &self.slots;
-        layout::solve_measured(spec, &items, fixed, limit, &mut |index, room| {
-            slots[index].widget.measure(room)
+        let items: Vec<Item> = self.slots.iter().map(|slot| slot.item).collect();
+        layout::solve_measured(self.spec, &items, fixed, limit, &mut |index, room| {
+            self.slots[index].widget.measure(room)
         })
     }
 
-    fn solve_in(&self, bounds: Rect) -> (Size, Vec<Rect>) {
+    fn child_rects(&self, bounds: Rect) -> Vec<Rect> {
         let fixed = Fixed {
             width: Some(bounds.size.width),
             height: Some(bounds.size.height),
         };
-        self.solve(fixed, bounds.size)
+        let (_, mut rects) = self.solve(fixed, bounds.size);
+        for rect in &mut rects {
+            rect.origin.x += bounds.origin.x;
+            rect.origin.y += bounds.origin.y;
+        }
+        rects
     }
 }
 
 impl Widget for Flex {
     fn measure(&self, available: Size) -> Size {
-        let unbounded = Size {
-            width: f32::INFINITY,
-            height: f32::INFINITY,
-        };
-        let natural = self.solve(Fixed::default(), unbounded).0;
+        let natural = self.solve(Fixed::default(), layout::UNBOUNDED).0;
         if natural.width <= available.width {
             return natural;
         }
@@ -179,29 +152,16 @@ impl Widget for Flex {
     }
 
     fn paint(&self, bounds: Rect, painter: &mut dyn Painter) {
-        let (_, rects) = self.solve_in(bounds);
-        for (slot, rect) in self.slots.iter().zip(rects) {
-            let child = Rect::new(
-                bounds.origin.x + rect.origin.x,
-                bounds.origin.y + rect.origin.y,
-                rect.size.width,
-                rect.size.height,
-            );
-            slot.widget.paint(child, painter);
+        for (slot, rect) in self.slots.iter().zip(self.child_rects(bounds)) {
+            slot.widget.paint(rect, painter);
         }
     }
 
     fn event(&mut self, bounds: Rect, event: &Event) -> bool {
-        let (_, rects) = self.solve_in(bounds);
+        let rects = self.child_rects(bounds);
         let mut changed = false;
         for (slot, rect) in self.slots.iter_mut().zip(rects) {
-            let child = Rect::new(
-                bounds.origin.x + rect.origin.x,
-                bounds.origin.y + rect.origin.y,
-                rect.size.width,
-                rect.size.height,
-            );
-            changed |= slot.widget.event(child, event);
+            changed |= slot.widget.event(rect, event);
         }
         changed
     }
