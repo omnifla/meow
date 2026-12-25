@@ -17,7 +17,7 @@ pub enum Align {
     Stretch,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Item {
     pub size: Size,
     pub padding: f32,
@@ -33,13 +33,13 @@ pub struct Spec {
     pub padding: f32,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Fixed {
     pub width: Option<f32>,
     pub height: Option<f32>,
 }
 
-const UNBOUNDED: Size = Size {
+pub(crate) const UNBOUNDED: Size = Size {
     width: f32::INFINITY,
     height: f32::INFINITY,
 };
@@ -77,7 +77,6 @@ pub fn solve_measured(
     measure: &mut dyn FnMut(usize, Size) -> Size,
 ) -> (Size, Vec<Rect>) {
     let mut tree: TaffyTree<usize> = TaffyTree::new();
-    let row = spec.direction == Direction::Row;
 
     let children: Vec<NodeId> = items
         .iter()
@@ -92,12 +91,7 @@ pub fn solve_measured(
 
             tree.new_leaf_with_context(
                 Style {
-                    margin: taffy::Rect {
-                        left: length(item.padding),
-                        right: length(item.padding),
-                        top: length(item.padding),
-                        bottom: length(item.padding),
-                    },
+                    margin: length(item.padding),
                     flex_grow: item.grow,
                     flex_shrink: item.shrink,
                     align_self: Some(align_self),
@@ -109,36 +103,19 @@ pub fn solve_measured(
         })
         .collect();
 
-    let root_size = taffy::Size {
-        width: match fixed.width {
-            Some(width) => length(width),
-            None => auto(),
-        },
-        height: match fixed.height {
-            Some(height) => length(height),
-            None => auto(),
-        },
-    };
-
     let root = tree
         .new_with_children(
             Style {
-                flex_direction: if row {
-                    FlexDirection::Row
-                } else {
-                    FlexDirection::Column
+                flex_direction: match spec.direction {
+                    Direction::Row => FlexDirection::Row,
+                    Direction::Column => FlexDirection::Column,
                 },
-                size: root_size,
-                padding: taffy::Rect {
-                    left: length(spec.padding),
-                    right: length(spec.padding),
-                    top: length(spec.padding),
-                    bottom: length(spec.padding),
+                size: taffy::Size {
+                    width: fixed.width.map_or_else(auto, length),
+                    height: fixed.height.map_or_else(auto, length),
                 },
-                gap: taffy::Size {
-                    width: length(spec.gap),
-                    height: length(spec.gap),
-                },
+                padding: length(spec.padding),
+                gap: length(spec.gap),
                 ..Default::default()
             },
             &children,
@@ -153,10 +130,7 @@ pub fn solve_measured(
         },
         |known, space, _node, context, _style| {
             let Some(index) = context else {
-                return taffy::Size {
-                    width: 0.0,
-                    height: 0.0,
-                };
+                return taffy::Size::ZERO;
             };
             let room = Size {
                 width: known.width.unwrap_or_else(|| content_space(space.width)),

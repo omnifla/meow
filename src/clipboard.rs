@@ -5,9 +5,9 @@ thread_local! {
 }
 
 pub fn write(text: String) {
-    OUTGOING.with(|slot| *slot.borrow_mut() = Some(text));
+    OUTGOING.set(Some(text));
 }
 
 pub fn take_write() -> Option<String> {
-    OUTGOING.with(|slot| slot.borrow_mut().take())
+    OUTGOING.take()
 }

@@ -6,12 +6,8 @@ thread_local! {
     static DIRTY: Cell<bool> = const { Cell::new(false) };
 }
 
-fn mark_dirty() {
-    DIRTY.with(|dirty| dirty.set(true));
-}
-
 pub fn take_dirty() -> bool {
-    DIRTY.with(|dirty| dirty.replace(false))
+    DIRTY.replace(false)
 }
 
 thread_local! {
@@ -19,39 +15,31 @@ thread_local! {
 }
 
 pub fn request_wake(after: Duration) {
-    WAKE.with(|wake| {
-        let next = match wake.get() {
-            Some(current) => current.min(after),
-            None => after,
-        };
-        wake.set(Some(next));
-    });
+    WAKE.set(Some(WAKE.get().map_or(after, |current| current.min(after))));
 }
 
 pub fn take_wake() -> Option<Duration> {
-    WAKE.with(|wake| wake.take())
+    WAKE.take()
 }
 
-type Scope = Vec<(Rc<Cell<u64>>, u64)>;
-
 thread_local! {
-    static SCOPES: RefCell<Vec<Scope>> = const { RefCell::new(Vec::new()) };
+    static SCOPES: RefCell<Vec<Deps>> = const { RefCell::new(Vec::new()) };
     static REVISION: Cell<u64> = const { Cell::new(0) };
 }
 
 pub fn revision() -> u64 {
-    REVISION.with(|revision| revision.get())
+    REVISION.get()
 }
 
 fn touch(version: &Cell<u64>) {
     version.set(version.get() + 1);
-    REVISION.with(|revision| revision.set(revision.get() + 1));
-    mark_dirty();
+    REVISION.set(REVISION.get() + 1);
+    DIRTY.set(true);
 }
 
 fn record(version: &Rc<Cell<u64>>) {
-    SCOPES.with(|scopes| {
-        if let Some(scope) = scopes.borrow_mut().last_mut() {
+    SCOPES.with_borrow_mut(|scopes| {
+        if let Some(Deps(scope)) = scopes.last_mut() {
             if !scope.iter().any(|(seen, _)| Rc::ptr_eq(seen, version)) {
                 scope.push((Rc::clone(version), version.get()));
             }
@@ -69,10 +57,10 @@ impl Deps {
 }
 
 pub fn track<R>(run: impl FnOnce() -> R) -> (R, Deps) {
-    SCOPES.with(|scopes| scopes.borrow_mut().push(Vec::new()));
+    SCOPES.with_borrow_mut(|scopes| scopes.push(Deps::default()));
     let result = run();
-    let deps = SCOPES.with(|scopes| scopes.borrow_mut().pop().unwrap_or_default());
-    (result, Deps(deps))
+    let deps = SCOPES.with_borrow_mut(|scopes| scopes.pop().unwrap_or_default());
+    (result, deps)
 }
 
 pub struct Signal<T> {

@@ -46,3 +46,10 @@ fn widgets_read_the_shared_theme_when_built() {
     Theme::set(Theme::dark());
     assert_eq!(ButtonStyle::default().normal, Theme::dark().colors.primary);
 }
+
+#[test]
+fn colors_convert_from_srgb_to_linear() {
+    let linear = Color::rgba(0.0, 0.5, 1.0, 0.5).to_linear();
+    assert_eq!((linear.r, linear.b, linear.a), (0.0, 1.0, 0.5));
+    assert!((linear.g - 0.214).abs() < 0.001);
+}

@@ -2,19 +2,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use meow::base::{Event, Point, Rect, Size, Widget};
-use meow::style::Color;
 use meow::widgets::{Button, ButtonStyle};
 
 const INSIDE: Point = Point { x: 10.0, y: 10.0 };
 const OUTSIDE: Point = Point { x: 500.0, y: 500.0 };
 
 fn setup() -> (Button, Rc<Cell<u32>>, Rect) {
-    let color = Color::rgba(0.0, 0.0, 0.0, 1.0);
-    let style = ButtonStyle {
-        normal: color,
-        hovered: color,
-        pressed: color,
-    };
     let clicks = Rc::new(Cell::new(0));
     let counter = Rc::clone(&clicks);
     let button = Button::new(
@@ -22,7 +15,7 @@ fn setup() -> (Button, Rc<Cell<u32>>, Rect) {
             width: 100.0,
             height: 40.0,
         },
-        style,
+        ButtonStyle::default(),
     )
     .on_click(move || counter.set(counter.get() + 1));
     (button, clicks, Rect::new(0.0, 0.0, 100.0, 40.0))

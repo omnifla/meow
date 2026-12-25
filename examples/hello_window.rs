@@ -14,7 +14,7 @@ fn build_ui() -> Flex {
         },
         Default::default(),
     )
-    .label(Text::themed("Click"))
+    .label(Text::new("Click", sizes.font, colors.primary_text))
     .on_click({
         let count = count.clone();
         move || count.update(|n| *n += 1)
@@ -42,7 +42,7 @@ fn build_ui() -> Flex {
         .gap(sizes.gap)
         .child(Panel {
             size: Size { width: 240.0, height: 60.0 },
-            color: Color::rgba(1.0, 0.45, 0.7, 1.0),
+            color: Color::rgba(1.0, 0.61, 0.8, 1.0),
         })
         .child(input).child(greeting)
         .child(counter)
@@ -57,7 +57,7 @@ fn build_ui() -> Flex {
                 .gap(sizes.gap)
                 .child(Panel {
                     size: Size { width: 40.0, height: 40.0 },
-                    color: Color::rgba(0.7, 0.5, 1.0, 1.0),
+                    color: Color::rgba(0.8, 0.65, 1.0, 1.0),
                 })
                 .slot(
                     Slot::new(
@@ -76,13 +76,13 @@ fn build_ui() -> Flex {
                 .slot(
                     Slot::new(Panel {
                         size: Size { width: 80.0, height: 80.0 },
-                        color: Color::rgba(0.4, 0.9, 0.5, 1.0),
+                        color: Color::rgba(0.57, 0.94, 0.65, 1.0),
                     })
                     .grow(1.0),
                 )
                 .child(Panel {
                     size: Size { width: 80.0, height: 80.0 },
-                    color: Color::rgba(1.0, 0.85, 0.3, 1.0),
+                    color: Color::rgba(1.0, 0.9, 0.48, 1.0),
                 }),
         )
         .slot(
